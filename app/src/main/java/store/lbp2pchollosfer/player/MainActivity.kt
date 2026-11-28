@@ -267,6 +267,8 @@ class MainActivity : AppCompatActivity() {
         }
         // Entrada a la app: prueba las direcciones (sin Cloudflare primero) y abre la primera que contesta
         Thread {
+            val nueva = Api.refreshHosts(sp.getString("hosts_json", null))
+            if (nueva != null) try { sp.edit().putString("hosts_json", nueva).apply() } catch (e: Exception) { }
             val base = Api.pickBase(sp.getString("base_host", null))
             try { sp.edit().putString("base_host", java.net.URL(base).host).apply() } catch (e: Exception) { }
             runOnUiThread { webView.loadUrl(base + "/") }

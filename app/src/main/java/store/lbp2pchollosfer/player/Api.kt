@@ -32,7 +32,55 @@ data class CatItem(
 
 object Api {
     /** Entradas a la app, de la preferida a la de reserva. Las dos primeras van por IP directa (sin Cloudflare). */
-    val HOSTS = listOf("app.purovicio.store", "app.katara89.online", "tv.lbp2pchollosfer.store")
+    private val HOSTS_POR_DEFECTO = listOf("app.purovicio.store", "app.katara89.online", "tv.lbp2pchollosfer.store")
+
+    /** Entradas a la app. Se actualizan solas desde GitHub (entradas.json), sin publicar una APK nueva. */
+    @Volatile
+    var HOSTS: List<String> = HOSTS_POR_DEFECTO
+
+    private const val LISTA_URL = "https://raw.githubusercontent.com/fermin90088-prog/p2ptv-android/main/entradas.json"
+    private val HOST_RE = Regex("^[a-z0-9]([a-z0-9.-]{0,60}[a-z0-9])?\\.[a-z]{2,}$")
+
+    private fun parseHosts(txt: String?): List<String>? {
+        if (txt.isNullOrBlank()) return null
+        return try {
+            val arr = JSONObject(txt).optJSONArray("hosts") ?: return null
+            val list = ArrayList<String>()
+            for (i in 0 until arr.length()) {
+                val h = arr.optString(i, "").trim().lowercase()
+                if (HOST_RE.matches(h) && h !in list) list.add(h)
+            }
+            if (list.isEmpty()) null else (list + "tv.lbp2pchollosfer.store").distinct().take(10)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Pone la lista de entradas: la última guardada en el aparato primero y, si GitHub contesta, la nueva.
+     * Devuelve el texto nuevo para guardarlo, o null si no hay cambios. Llamar fuera del hilo principal.
+     */
+    fun refreshHosts(savedJson: String?): String? {
+        parseHosts(savedJson)?.let { HOSTS = it }
+        try {
+            val c = URL(LISTA_URL + "?t=" + System.currentTimeMillis()).openConnection() as HttpURLConnection
+            c.connectTimeout = 3000
+            c.readTimeout = 3000
+            c.setRequestProperty("User-Agent", "P2PTV-Android")
+            val txt = try {
+                if (c.responseCode in 200..299) c.inputStream.bufferedReader().use { it.readText() } else null
+            } finally {
+                c.disconnect()
+            }
+            val nueva = parseHosts(txt)
+            if (nueva != null) {
+                HOSTS = nueva
+                return txt
+            }
+        } catch (e: Exception) {
+        }
+        return null
+    }
 
     @Volatile
     var BASE: String = "https://tv.lbp2pchollosfer.store"
