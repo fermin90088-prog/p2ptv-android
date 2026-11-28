@@ -247,7 +247,7 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
                 if (u.scheme == "http" || u.scheme == "https") {
-                    if (u.host == "tv.lbp2pchollosfer.store") return false
+                    if (Api.HOSTS.contains(u.host)) return false
                 }
                 try {
                     val i = if (u.scheme == "intent") android.content.Intent.parseUri(u.toString(), android.content.Intent.URI_INTENT_SCHEME)
@@ -265,7 +265,12 @@ class MainActivity : AppCompatActivity() {
             webView.clearCache(true)
             sp.edit().putString("webv", ver).apply()
         }
-        webView.loadUrl("https://tv.lbp2pchollosfer.store/")
+        // Entrada a la app: prueba las direcciones (sin Cloudflare primero) y abre la primera que contesta
+        Thread {
+            val base = Api.pickBase(sp.getString("base_host", null))
+            try { sp.edit().putString("base_host", java.net.URL(base).host).apply() } catch (e: Exception) { }
+            runOnUiThread { webView.loadUrl(base + "/") }
+        }.start()
         webView.requestFocus()
     }
 
@@ -331,7 +336,7 @@ class MainActivity : AppCompatActivity() {
     private fun fallbackToNative() {
         val html = "<html><body style='background:#060B14;color:#F1F5F9;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center'>" +
             "<h2 style='color:#FBBF24'>Sin conexión</h2><p>No se pudo abrir P2P Chollos Fer.</p>" +
-            "<a href='https://tv.lbp2pchollosfer.store/' style='background:#FBBF24;color:#000;padding:14px 32px;border-radius:14px;font-weight:bold;text-decoration:none'>Reintentar</a></body></html>"
+            "<a href='" + Api.BASE + "/' style='background:#FBBF24;color:#000;padding:14px 32px;border-radius:14px;font-weight:bold;text-decoration:none'>Reintentar</a></body></html>"
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
 
