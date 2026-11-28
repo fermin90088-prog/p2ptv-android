@@ -31,7 +31,34 @@ data class CatItem(
 )
 
 object Api {
-    const val BASE = "https://tv.lbp2pchollosfer.store"
+    /** Entradas a la app, de la preferida a la de reserva. Las dos primeras van por IP directa (sin Cloudflare). */
+    val HOSTS = listOf("app.purovicio.store", "app.katara89.online", "tv.lbp2pchollosfer.store")
+
+    @Volatile
+    var BASE: String = "https://tv.lbp2pchollosfer.store"
+
+    /**
+     * Prueba cada entrada (la última que funcionó, primero) y se queda con la primera que contesta.
+     * Llamar siempre fuera del hilo principal.
+     */
+    fun pickBase(saved: String?): String {
+        val order = (listOfNotNull(saved?.takeIf { it in HOSTS }) + HOSTS).distinct()
+        for (h in order) {
+            try {
+                val c = URL("https://" + h + "/manifest.json").openConnection() as HttpURLConnection
+                c.connectTimeout = 4000
+                c.readTimeout = 4000
+                c.setRequestProperty("User-Agent", "P2PTV-Android")
+                val ok = try { c.responseCode in 200..299 } finally { c.disconnect() }
+                if (ok) {
+                    BASE = "https://" + h
+                    return BASE
+                }
+            } catch (e: Exception) {
+            }
+        }
+        return BASE
+    }
     const val PAGE_SIZE = 60
 
     /** Sesión del cliente (se guarda en el aparato tras entrar con el PIN) */
