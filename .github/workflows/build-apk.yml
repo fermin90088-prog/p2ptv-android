@@ -80,6 +80,9 @@ jobs:
         run: |
           echo '{"versionCode": ${{ github.run_number }}, "versionName": "2.${{ github.run_number }}", "url": "https://github.com/${{ github.repository }}/releases/download/latest/app-debug.apk"}' > app/build/outputs/apk/debug/version.json
 
+      - name: Nombre claro del archivo
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/P2P-Chollos-Fer.apk
+
       - name: Huella de la firma de esta APK
         run: keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA256" || true
 
@@ -92,6 +95,7 @@ jobs:
           make_latest: true
           files: |
             app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/P2P-Chollos-Fer.apk
 
       # El aviso de versión nueva va DESPUÉS de la APK: así ninguna app lo lee antes de que el archivo esté listo
       - name: Avisar a las apps de la versión nueva
