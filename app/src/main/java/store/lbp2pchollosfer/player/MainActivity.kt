@@ -565,11 +565,13 @@ class MainActivity : AppCompatActivity() {
         // Si el decodificador principal falla o no arranca, prueba con otro del aparato antes de rendirse
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
         val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sourceFactory).setLoadControl(lc).build()
+        var liveFixes = 0
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
                     Player.STATE_READY -> {
                         attempt = 0
+                        liveFixes = 0
                         playedOnce = true
                         if (!reportedOk) {
                             reportedOk = true
@@ -598,13 +600,28 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Se quedó atrás del directo: no es un fallo de la señal. Vuelve al punto en directo y sigue, sin contarlo como intento
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && liveFixes < 4) {
+                    liveFixes++
+                    player?.let {
+                        it.seekToDefaultPosition()
+                        it.prepare()
+                    }
+                    return
+                }
                 reportPlayerError(error)
                 val decoder = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                     error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
                 // Si el aparato no sabe decodificar esta señal, repetirla no sirve: pasa ya a otra versión del canal
-                if (decoder && altSwitches < 6 && switchAlt()) return
+                // Si la señal está parada o caída en el origen (lista atascada, error HTTP, sin conexión con el proveedor),
+                // repetir no sirve: salta ya a otra señal del mismo canal, sin esperar al segundo fallo
+                val sourceDead = error.cause?.javaClass?.simpleName == "PlaylistStuckException" ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                if ((decoder || sourceDead) && altSwitches < 6 && switchAlt()) return
                 retry()
             }
         })
