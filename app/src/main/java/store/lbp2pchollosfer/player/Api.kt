@@ -32,7 +32,7 @@ data class CatItem(
 
 object Api {
     /** Entradas a la app, de la preferida a la de reserva. Las dos primeras van por IP directa (sin Cloudflare). */
-    private val HOSTS_POR_DEFECTO = listOf("app.purovicio.store", "app.katara89.online", "tv.lbp2pchollosfer.store")
+    private val HOSTS_POR_DEFECTO = listOf("app.purovicio.store", "app.katara89.online", "app.follaresvivir.online", "app.mazcotulamasviral.health")
 
     /** Entradas a la app. Se actualizan solas desde GitHub (entradas.json), sin publicar una APK nueva. */
     @Volatile
@@ -50,7 +50,7 @@ object Api {
                 val h = arr.optString(i, "").trim().lowercase()
                 if (HOST_RE.matches(h) && h !in list) list.add(h)
             }
-            if (list.isEmpty()) null else (list + "tv.lbp2pchollosfer.store").distinct().take(10)
+            if (list.isEmpty()) null else list.distinct().take(10)
         } catch (e: Exception) {
             null
         }
@@ -83,7 +83,7 @@ object Api {
     }
 
     @Volatile
-    var BASE: String = "https://tv.lbp2pchollosfer.store"
+    var BASE: String = "https://app.purovicio.store"
 
     /**
      * Prueba cada entrada (la última que funcionó, primero) y se queda con la primera que contesta.
