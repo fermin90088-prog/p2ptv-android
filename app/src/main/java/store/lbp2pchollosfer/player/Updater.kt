@@ -3,6 +3,9 @@ package store.lbp2pchollosfer.player
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -19,6 +22,7 @@ object Updater {
     private const val BASE = "https://github.com/fermin90088-prog/p2ptv-android/releases/download/latest/"
     private const val EVERY_MS = 6L * 60 * 60 * 1000
     private const val PREFS = "p2ptv"
+    private const val DIRECT = "app.purovicio.store/app-api/apk"
 
     @Volatile
     private var busy = false
@@ -138,7 +142,7 @@ object Updater {
                 .show()
             return
         }
-        launchInstaller(act, file)
+        installChecked(act, file)
     }
 
     private fun openSettings(act: AppCompatActivity) {
@@ -165,6 +169,47 @@ object Updater {
         }
     }
 
+    /** Antes de instalar: ¿la APK nueva está firmada con la misma clave que la instalada? Si no, Android la rechaza */
+    @Suppress("DEPRECATION")
+    private fun sameSigner(act: AppCompatActivity, file: File): Boolean {
+        return try {
+            val pm = act.packageManager
+            val flag = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+            val mine = pm.getPackageInfo(act.packageName, flag)
+            val theirs = pm.getPackageArchiveInfo(file.path, flag) ?: return true
+            fun sigs(i: PackageInfo): Set<String> {
+                val arr: Array<Signature>? = if (Build.VERSION.SDK_INT >= 28) i.signingInfo?.apkContentsSigners else i.signatures
+                return (arr ?: emptyArray()).map { it.toCharsString() }.toSet()
+            }
+            val a = sigs(mine)
+            val b = sigs(theirs)
+            a.isEmpty() || b.isEmpty() || a.any { it in b }
+        } catch (e: Exception) {
+            true
+        }
+    }
+
+    private fun installChecked(act: AppCompatActivity, file: File) {
+        if (sameSigner(act, file)) launchInstaller(act, file) else askUninstall(act)
+    }
+
+    /** Pasa una sola vez: la versión instalada viene de otra clave de firma y Android no deja instalar encima */
+    private fun askUninstall(act: AppCompatActivity) {
+        if (act.isFinishing || act.isDestroyed) return
+        AlertDialog.Builder(act)
+            .setTitle("Hay que reinstalar una sola vez")
+            .setMessage("Esta versión está firmada con una clave distinta a la que tienes instalada y Android no deja instalarla encima. Pulsa «Desinstalar», acepta, y después descarga la app otra vez desde:\n\n" + DIRECT + "\n\nTu PIN sigue siendo el mismo. Desde esta versión, las actualizaciones se instalan solas.")
+            .setPositiveButton("Desinstalar") { _, _ ->
+                try {
+                    act.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:" + act.packageName)))
+                } catch (e: Exception) {
+                    Toast.makeText(act, "Desinstala la app en Ajustes → Aplicaciones y vuelve a instalarla.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     /** Si el usuario fue a activar el permiso y vuelve, sigue con la instalación */
     fun resumePending(act: AppCompatActivity) {
         try {
@@ -173,7 +218,7 @@ object Updater {
             if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) return
             prefs.edit().remove("upd_pending").apply()
             val file = apkFile(act)
-            if (file.exists() && file.length() > 1_000_000L) launchInstaller(act, file)
+            if (file.exists() && file.length() > 1_000_000L) installChecked(act, file)
         } catch (e: Exception) {
         }
     }

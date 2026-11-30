@@ -31,12 +31,29 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      # Misma clave de firma en cada compilación: así la APK nueva se instala encima de la anterior
-      - name: Clave de firma fija
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-v1
+      # Clave de firma PERMANENTE. Se crea una sola vez y se guarda en el repositorio (signing/app.keystore).
+      # Antes se guardaba en la caché de GitHub, que nunca llegó a guardarse: cada compilación salía con una clave
+      # nueva y Android rechazaba instalar la versión nueva encima de la anterior ("App no instalada").
+      - name: Clave de firma permanente
+        run: |
+          set -e
+          if [ ! -f signing/app.keystore ]; then
+            mkdir -p signing
+            keytool -genkeypair -keystore signing/app.keystore -storetype PKCS12 -storepass p2ptv-firma -keypass p2ptv-firma \
+              -alias app -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=P2P TV, O=P2P TV, C=ES"
+            if [ "${{ github.event_name }}" != "pull_request" ]; then
+              git config user.name "github-actions"
+              git config user.email "github-actions@users.noreply.github.com"
+              git add signing/app.keystore
+              git commit -m "Clave de firma permanente"
+              if ! git push origin HEAD:main; then
+                # Otra compilación la guardó antes: se usa esa
+                git fetch origin main
+                git checkout origin/main -- signing/app.keystore
+              fi
+            fi
+          fi
+          keytool -list -keystore signing/app.keystore -storepass p2ptv-firma | grep -i "SHA-256\|fingerprint" || true
 
       - name: Compilar APK
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -63,6 +80,9 @@ jobs:
         run: |
           echo '{"versionCode": ${{ github.run_number }}, "versionName": "2.${{ github.run_number }}", "url": "https://github.com/${{ github.repository }}/releases/download/latest/app-debug.apk"}' > app/build/outputs/apk/debug/version.json
 
+      - name: Huella de la firma de esta APK
+        run: keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA256" || true
+
       - name: Publicar enlace de descarga
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
@@ -72,4 +92,13 @@ jobs:
           make_latest: true
           files: |
             app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/version.json
+
+      # El aviso de versión nueva va DESPUÉS de la APK: así ninguna app lo lee antes de que el archivo esté listo
+      - name: Avisar a las apps de la versión nueva
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: APK más reciente
+          make_latest: true
+          files: app/build/outputs/apk/debug/version.json

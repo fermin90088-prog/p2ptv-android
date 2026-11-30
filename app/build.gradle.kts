@@ -18,6 +18,17 @@ android {
         }
     }
 
+    signingConfigs {
+        // Clave fija, guardada en el repositorio (signing/app.keystore): todas las versiones se firman igual y se instalan unas encima de otras
+        getByName("debug") {
+            storeFile = rootProject.file("signing/app.keystore")
+            storeType = "pkcs12"
+            storePassword = "p2ptv-firma"
+            keyAlias = "app"
+            keyPassword = "p2ptv-firma"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
