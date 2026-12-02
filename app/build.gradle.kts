@@ -8,11 +8,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "store.lbp2pchollosfer.player"
+        applicationId = "store.lbp2pchollosfer.player.beta"
         minSdk = 21
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "2." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionName = "2.beta." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")
         }
