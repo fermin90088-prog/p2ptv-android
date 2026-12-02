@@ -30,6 +30,10 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // Sin el modo depuración la app arranca y va más fluida en aparatos flojos
+            isDebuggable = false
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

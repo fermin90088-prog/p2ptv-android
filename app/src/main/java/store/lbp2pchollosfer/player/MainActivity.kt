@@ -230,6 +230,28 @@ class MainActivity : AppCompatActivity() {
                 if (request.isForMainFrame) ui.post { fallbackToNative() }
             }
 
+            override fun onReceivedHttpError(
+                view: android.webkit.WebView,
+                request: android.webkit.WebResourceRequest,
+                errorResponse: android.webkit.WebResourceResponse,
+            ) {
+                // La entrada contesta con un error del servidor (p. ej. 52x de Cloudflare): prueba otra entrada
+                if (request.isForMainFrame && errorResponse.statusCode >= 500) ui.post { fallbackToNative() }
+            }
+
+            override fun onRenderProcessGone(
+                view: android.webkit.WebView,
+                detail: android.webkit.RenderProcessGoneDetail,
+            ): Boolean {
+                // Con poca memoria el sistema mata el motor de la web; sin esto se cerraba la app entera
+                ui.post { recreateWeb() }
+                return true
+            }
+
+            override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                if (url != null && url.startsWith("http")) webRetries = 0
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: android.webkit.WebView,
                 request: android.webkit.WebResourceRequest,
@@ -284,6 +306,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         @android.webkit.JavascriptInterface
+        fun retry() {
+            ui.post {
+                webFallbackShown = true
+                retryWeb()
+            }
+        }
+
+        @android.webkit.JavascriptInterface
         fun checkGroups(groups: String) {
             startGroupCheck(groups)
         }
@@ -334,12 +364,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Si la web no carga se muestra un aviso con Reintentar (ya no se abre la versión antigua) */
+    private var webFallbackShown = false
+    private var webRetries = 0
+    private val autoRetry = Runnable { retryWeb() }
+
+    /** Si la web no carga se muestra un aviso y se reintenta sola, probando otra entrada */
     private fun fallbackToNative() {
+        webFallbackShown = true
         val html = "<html><body style='background:#060B14;color:#F1F5F9;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center'>" +
-            "<h2 style='color:#FBBF24'>Sin conexión</h2><p>No se pudo abrir P2P Chollos Fer.</p>" +
-            "<a href='" + Api.BASE + "/' style='background:#FBBF24;color:#000;padding:14px 32px;border-radius:14px;font-weight:bold;text-decoration:none'>Reintentar</a></body></html>"
+            "<h2 style='color:#FBBF24'>Sin conexión</h2><p>No se pudo abrir P2P Chollos Fer.<br>Reintentando solo…</p>" +
+            "<a href='javascript:P2PApp.retry()' style='background:#FBBF24;color:#000;padding:14px 32px;border-radius:14px;font-weight:bold;text-decoration:none'>Reintentar ahora</a></body></html>"
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        ui.removeCallbacks(autoRetry)
+        ui.postDelayed(autoRetry, if (webRetries < 6) 6000L else 20000L)
+    }
+
+    /** Vuelve a probar las entradas y abre la primera que contesta */
+    private fun retryWeb() {
+        if (!webFallbackShown) return
+        webRetries++
+        val sp = getSharedPreferences("p2ptv", Context.MODE_PRIVATE)
+        Thread {
+            val base = Api.pickBase(null)
+            try { sp.edit().putString("base_host", java.net.URL(base).host).apply() } catch (e: Exception) { }
+            runOnUiThread {
+                webFallbackShown = false
+                webView.loadUrl(base + "/")
+            }
+        }.start()
+    }
+
+    /** El motor de la web se paró (poca memoria): se crea uno nuevo y se vuelve a abrir */
+    private fun recreateWeb() {
+        try {
+            val playing = playerLayer.visibility == View.VISIBLE
+            val parent = webView.parent as? android.view.ViewGroup ?: return
+            val idx = parent.indexOfChild(webView)
+            val lp = webView.layoutParams
+            parent.removeView(webView)
+            webView.destroy()
+            val w = android.webkit.WebView(this)
+            w.id = R.id.web
+            parent.addView(w, idx, lp)
+            webView = w
+            webFallbackShown = false
+            startWeb()
+            if (playing) {
+                webView.visibility = View.GONE
+                playerLayer.visibility = View.VISIBLE
+            }
+        } catch (e: Exception) {
+            finish()
+        }
     }
 
     override fun onPause() {
@@ -564,7 +640,10 @@ class MainActivity : AppCompatActivity() {
             .build()
         // Si el decodificador principal falla o no arranca, prueba con otro del aparato antes de rendirse
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
-        val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sourceFactory).setLoadControl(lc).build()
+        val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sourceFactory).setLoadControl(lc)
+            // Mantiene la wifi y la CPU despiertas mientras se ve un canal (evita tirones en cajas que ahorran energía)
+            .setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
+            .build()
         var liveFixes = 0
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
