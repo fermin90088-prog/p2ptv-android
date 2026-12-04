@@ -41,37 +41,6 @@ object Api {
     private const val LISTA_URL = "https://raw.githubusercontent.com/fermin90088-prog/p2ptv-android/main/entradas.json"
     private val HOST_RE = Regex("^[a-z0-9]([a-z0-9.-]{0,60}[a-z0-9])?\\.[a-z]{2,}$")
 
-    /** Ajustes que se cambian desde entradas.json, sin APK nueva: "ajustes": {"maxAltura":1080,"reintentosTrozos":5,"reintentosCanal":5,"bufferMinMs":15000,"bufferMaxMs":40000,"modelos":{"AFTSS":{"maxAltura":720}}} */
-    @Volatile
-    var AJUSTES: JSONObject = JSONObject()
-
-    private fun parseAjustes(txt: String?) {
-        try {
-            AJUSTES = JSONObject(txt ?: "").optJSONObject("ajustes") ?: JSONObject()
-        } catch (e: Exception) {
-        }
-    }
-
-    /** Valor de un ajuste: primero el del modelo del aparato (por prefijo), luego el general, y si no hay, el de por defecto */
-    fun ajusteInt(nombre: String, defecto: Int): Int {
-        try {
-            val modelos = AJUSTES.optJSONObject("modelos")
-            if (modelos != null) {
-                val ks = modelos.keys()
-                while (ks.hasNext()) {
-                    val k = ks.next()
-                    if (android.os.Build.MODEL.startsWith(k, ignoreCase = true)) {
-                        val o = modelos.optJSONObject(k)
-                        if (o != null && o.has(nombre)) return o.optInt(nombre, defecto)
-                    }
-                }
-            }
-            return AJUSTES.optInt(nombre, defecto)
-        } catch (e: Exception) {
-            return defecto
-        }
-    }
-
     private fun parseHosts(txt: String?): List<String>? {
         if (txt.isNullOrBlank()) return null
         return try {
@@ -93,7 +62,6 @@ object Api {
      */
     fun refreshHosts(savedJson: String?): String? {
         parseHosts(savedJson)?.let { HOSTS = it }
-        parseAjustes(savedJson)
         try {
             val c = URL(LISTA_URL + "?t=" + System.currentTimeMillis()).openConnection() as HttpURLConnection
             c.connectTimeout = 3000
@@ -106,7 +74,6 @@ object Api {
             }
             val nueva = parseHosts(txt)
             if (nueva != null) {
-                parseAjustes(txt)
                 HOSTS = nueva
                 return txt
             }
