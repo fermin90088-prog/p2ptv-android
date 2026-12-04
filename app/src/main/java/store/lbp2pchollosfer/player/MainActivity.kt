@@ -559,7 +559,7 @@ class MainActivity : AppCompatActivity() {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val lowRam = am.isLowRamDevice || am.memoryClass <= 128
         val lc = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(Api.ajusteInt("bufferMinMs", if (lowRam) 10000 else 15000), Api.ajusteInt("bufferMaxMs", if (lowRam) 25000 else 40000), 1000, 2500)
+            .setBufferDurationsMs(Api.ajusteInt("bufferMinMs", if (lowRam) 15000 else 20000), Api.ajusteInt("bufferMaxMs", if (lowRam) 30000 else 45000), 1000, 2500)
             .setTargetBufferBytes(Api.ajusteInt("bufferMB", if (lowRam) 24 else 48) * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
