@@ -553,6 +553,7 @@ class MainActivity : AppCompatActivity() {
         val baseFactory = DefaultDataSource.Factory(this, http)
         val p2pFactory = DataSource.Factory { P2pDataSource(baseFactory.createDataSource()) }
         val sourceFactory = DefaultMediaSourceFactory(p2pFactory, extractors)
+            .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(5))
         // Empieza a reproducir con ~1 s de carga y sigue llenando por detrás
         // Aparatos con poca memoria (Fire Stick Lite o HD, TV box básicos): colchón más pequeño para no quedarse sin memoria
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
@@ -565,6 +566,10 @@ class MainActivity : AppCompatActivity() {
         // Si el decodificador principal falla o no arranca, prueba con otro del aparato antes de rendirse
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
         val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sourceFactory).setLoadControl(lc).build()
+        // Aparatos flojos (Fire Stick, TV box basicos): como mucho 1080p, para que no se atragante con senales pesadas
+        if (lowRam || android.os.Build.MODEL.startsWith("AFTSS")) {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setMaxVideoSize(1920, 1080).build()
+        }
         var liveFixes = 0
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
