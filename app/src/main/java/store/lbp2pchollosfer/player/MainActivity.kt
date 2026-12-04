@@ -553,24 +553,18 @@ class MainActivity : AppCompatActivity() {
         val baseFactory = DefaultDataSource.Factory(this, http)
         val p2pFactory = DataSource.Factory { P2pDataSource(baseFactory.createDataSource()) }
         val sourceFactory = DefaultMediaSourceFactory(p2pFactory, extractors)
-            .setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(Api.ajusteInt("reintentosTrozos", 5)))
         // Empieza a reproducir con ~1 s de carga y sigue llenando por detrás
         // Aparatos con poca memoria (Fire Stick Lite o HD, TV box básicos): colchón más pequeño para no quedarse sin memoria
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val lowRam = am.isLowRamDevice || am.memoryClass <= 128
         val lc = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(Api.ajusteInt("bufferMinMs", if (lowRam) 15000 else 20000), Api.ajusteInt("bufferMaxMs", if (lowRam) 30000 else 45000), 1000, 2500)
-            .setTargetBufferBytes(Api.ajusteInt("bufferMB", if (lowRam) 24 else 48) * 1024 * 1024)
+            .setBufferDurationsMs(if (lowRam) 10000 else 15000, if (lowRam) 25000 else 40000, 1000, 2500)
+            .setTargetBufferBytes(if (lowRam) 24 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
         // Si el decodificador principal falla o no arranca, prueba con otro del aparato antes de rendirse
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
         val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sourceFactory).setLoadControl(lc).build()
-        // Aparatos flojos (Fire Stick, TV box basicos): como mucho 1080p, para que no se atragante con senales pesadas
-        val maxAlt = Api.ajusteInt("maxAltura", if (lowRam || android.os.Build.MODEL.startsWith("AFTSS")) 1080 else 0)
-        if (maxAlt > 0) {
-            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setMaxVideoSize(maxAlt * 16 / 9, maxAlt).build()
-        }
         var liveFixes = 0
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
@@ -731,7 +725,7 @@ class MainActivity : AppCompatActivity() {
         if (attempt >= 2 && altSwitches < 6 && switchAlt()) return
         val token = playToken
         val webLive = channels.getOrNull(currentIndex)?.group.let { it == "hls" || it == "ts" }
-        if (attempt <= Api.ajusteInt("reintentosCanal", if (webLive) 3 else 5)) {
+        if (attempt <= (if (webLive) 3 else 5)) {
             showMsg("Reconectando…")
             ui.postDelayed({
                 if (token == playToken && playerLayer.visibility == View.VISIBLE) startPlayback()
