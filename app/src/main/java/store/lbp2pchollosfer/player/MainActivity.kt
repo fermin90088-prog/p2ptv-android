@@ -565,6 +565,12 @@ class MainActivity : AppCompatActivity() {
         // Si el decodificador principal falla o no arranca, prueba con otro del aparato antes de rendirse
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
         val p = ExoPlayer.Builder(this, renderers).setMediaSourceFactory(sourceFactory).setLoadControl(lc).build()
+        // Cambio 2: en aparatos flojos (poca memoria, o Fire TV Stick básicos AFTSS y AFTSSS) no se piden versiones por encima de 1080p.
+        // Solo afecta a canales con varias calidades; si la única disponible es mayor, se reproduce igualmente.
+        val weakModel = android.os.Build.MODEL in setOf("AFTSS", "AFTSSS")
+        if (lowRam || weakModel) {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setMaxVideoSize(1920, 1080).build()
+        }
         var liveFixes = 0
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
