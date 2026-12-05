@@ -702,10 +702,7 @@ class MainActivity : AppCompatActivity() {
         // Lista nueva: primero por el nodo (1 conexión por canal); si falla 3 veces, directo al proveedor
         val hasDirect = !vod && ch.direct.isNotEmpty()
         val viaNode = hasDirect && attempt < 3
-        // Una señal que acaba en .ts (directa del panel o por el nodo en modo directo) es siempre TS: en los reintentos
-        // no se prueba como lista HLS, porque eso nunca puede funcionar y solo alarga la espera
-        val tsRaw = !viaNode && (if (hasDirect) ch.direct else ch.url).substringBefore('?').endsWith(".ts")
-        val asHls = if (tsRaw) false else if (viaNode) true else if (hasDirect) attempt % 2 == 0 else (!vod && attempt % 2 == 1)
+        val asHls = if (viaNode) true else if (hasDirect) attempt % 2 == 0 else (!vod && attempt % 2 == 1)
         if (viaNode) {
             P2p.loadConfig()
             P2p.join(applicationContext, ch.id)
