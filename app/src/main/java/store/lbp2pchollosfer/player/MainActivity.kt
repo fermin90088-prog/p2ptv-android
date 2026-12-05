@@ -557,10 +557,14 @@ class MainActivity : AppCompatActivity() {
         // Aparatos con poca memoria (Fire Stick Lite o HD, TV box básicos): colchón más pequeño para no quedarse sin memoria
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val lowRam = am.isLowRamDevice || am.memoryClass <= 128
+        // Cambio 3: tope de memoria del colchón. Aparatos flojos 24 MB; el resto con menos de 256 MB por app, 64 MB (antes sin tope:
+        // a 11 Mbps, 40 s son unos 55 MB). Con tope, manda el tamaño y no el tiempo. Un poco más de espera al arrancar y al recuperar.
+        val conTope = lowRam || am.memoryClass <= 256
+        val topeMemoria = if (lowRam) 24 * 1024 * 1024 else if (am.memoryClass <= 256) 64 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET
         val lc = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(if (lowRam) 10000 else 15000, if (lowRam) 25000 else 40000, 1000, 2500)
-            .setTargetBufferBytes(if (lowRam) 24 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET)
-            .setPrioritizeTimeOverSizeThresholds(!lowRam)
+            .setBufferDurationsMs(if (lowRam) 10000 else 15000, if (lowRam) 25000 else 40000, if (lowRam) 1000 else 2000, if (lowRam) 2500 else 4000)
+            .setTargetBufferBytes(topeMemoria)
+            .setPrioritizeTimeOverSizeThresholds(!conTope)
             .build()
         // Si el decodificador principal falla o no arranca, prueba con otro del aparato antes de rendirse
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
