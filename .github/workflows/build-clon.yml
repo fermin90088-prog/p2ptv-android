@@ -1,0 +1,51 @@
+name: Build APK clon (Nueva)
+
+on:
+  push:
+    branches: [clon-nuevo]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-clon
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Comprobar la clave de firma
+        run: test -f signing/app.keystore
+      - name: Compilar APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Datos de versión para el actualizador del clon
+        run: |
+          echo '{"versionCode": ${{ github.run_number }}, "versionName": "N.${{ github.run_number }}", "url": "https://github.com/${{ github.repository }}/releases/download/nueva/app-debug.apk"}' > app/build/outputs/apk/debug/version.json
+      - name: Nombre claro del archivo
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/P2P-Chollos-Fer-Nueva.apk
+      - name: Publicar la APK del clon
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nueva
+          name: APK Nueva (para quienes no les va la oficial)
+          make_latest: false
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/P2P-Chollos-Fer-Nueva.apk
+      - name: Avisar al clon de la versión nueva
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nueva
+          name: APK Nueva (para quienes no les va la oficial)
+          make_latest: false
+          files: app/build/outputs/apk/debug/version.json
