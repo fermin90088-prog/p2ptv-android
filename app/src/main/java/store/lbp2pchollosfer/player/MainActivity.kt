@@ -762,8 +762,21 @@ class MainActivity : AppCompatActivity() {
         val tok = Api.token ?: return
         val ch = channels.getOrNull(currentIndex)
         val vf = player?.videoFormat
+        // Causa de fondo del error (p. ej. detrás de «UnexpectedLoaderException»): clase, mensaje y primeras líneas de código
+        var root: Throwable? = error.cause
+        var depth = 0
+        while (depth < 6) {
+            val next = root?.cause ?: break
+            if (next === root) break
+            root = next
+            depth++
+        }
+        val frames = root?.stackTrace?.take(4)?.joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName + ":" + it.lineNumber } ?: ""
+        val rootTxt = if (root != null && root !== error.cause) " raiz=" + root.javaClass.simpleName + ": " + (root.message ?: "").take(120) + " en " + frames
+            else if (root != null) " en " + frames else ""
         val text = "error=" + error.errorCodeName + " codec=" + (vf?.sampleMimeType ?: "?") + " " + (vf?.width ?: 0) + "x" + (vf?.height ?: 0) +
             " causa=" + (error.cause?.javaClass?.simpleName ?: "?") + ": " + (error.cause?.message ?: error.message ?: "").take(160) +
+            rootTxt +
             "\ndispositivo=" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " android=" + android.os.Build.VERSION.SDK_INT +
             "\nid=" + (ch?.id ?: "?") + " intento=" + attempt
         val name = ch?.name ?: ""
