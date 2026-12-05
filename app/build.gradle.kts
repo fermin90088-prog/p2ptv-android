@@ -8,7 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "store.lbp2pchollosfer.player"
+        applicationId = "store.lbp2pchollosfer.player.nueva"
         minSdk = 21
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
