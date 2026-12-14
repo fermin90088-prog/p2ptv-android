@@ -544,11 +544,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createPlayer(): ExoPlayer {
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(6000)
-            .setReadTimeoutMs(10000)
+        val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(PlayerNet.client)
+            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18") // red como La Tiendita: OkHttp + DNS seguro si falla el de la operadora
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val baseFactory = DefaultDataSource.Factory(this, http)
