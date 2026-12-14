@@ -558,7 +558,7 @@ class MainActivity : AppCompatActivity() {
         val lc = DefaultLoadControl.Builder()
             // (14 dic) Colchón como una IPTV: el proveedor manda el vídeo a ráfagas de ~9 s con silencio entre medias. Empezar con 3 s dejaba el colchón
             // vacío en cada ráfaga y se cortaba para siempre. Con 10 s (y 12 s tras un corte) el canal tarda un poco más en abrir si estaba cerrado, pero ya no se corta.
-            .setBufferDurationsMs(if (lowRam) 15000 else 25000, if (lowRam) 30000 else 60000, 10000, 12000)
+            .setBufferDurationsMs(if (lowRam) 15000 else 25000, if (lowRam) 30000 else 60000, 3000, 8000)
             .setTargetBufferBytes(if (lowRam) 24 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
@@ -581,6 +581,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     Player.STATE_BUFFERING -> {
                         showMsg("Cargando…")
+                        if (playedOnce) reportEvent("se quedó sin imagen (recarga)")
                         // Si se queda cargando 3 veces en un minuto, pasa sola a otra señal del mismo canal
                         if (playedOnce) {
                             val now = System.currentTimeMillis()
@@ -674,6 +675,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPlayback() {
         val ch = channels.getOrNull(currentIndex) ?: return
+        reportEvent("abre canal (intento " + attempt + ")")
         val p = player ?: createPlayer()
         if (ch.group == "hls" || ch.group == "ts") {
             // Canal elegido en la web: el reproductor de la app lo reproduce y cuenta como "viendo ahora"
@@ -805,6 +807,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Avisa al servidor de que esta señal se cortó, para bajarla de posición en las listas */
+    /** Informa al panel de lo que le pasa al reproductor (para poder arreglarlo con datos). Como mucho uno cada 2 s */
+    private var lastEvMs = 0L
+    private fun reportEvent(msg: String) {
+        val tok = Api.token ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastEvMs < 2000) return
+        lastEvMs = now
+        val ch = channels.getOrNull(currentIndex)
+        val p = player
+        val text = msg + " | colchón=" + (p?.totalBufferedDuration ?: -1) + "ms pos=" + (p?.currentPosition ?: -1) + " estado=" + (p?.playbackState ?: -1) +
+            " intento=" + attempt + " reinicios=" + wdRestarts + "\ndispositivo=" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+            "\nid=" + (ch?.id ?: "?") + " url=" + (ch?.url ?: "").substringBefore('?').takeLast(40)
+        val name = ch?.name ?: ""
+        Thread {
+            try {
+                val c = java.net.URL(Api.BASE + "/app-api/diag").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.connectTimeout = 5000
+                c.readTimeout = 5000
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("Authorization", "Bearer " + tok)
+                val body = org.json.JSONObject().put("channel", "[nativo-evento] " + name).put("text", text)
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                c.responseCode
+                c.disconnect()
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
     private fun reportStall(url: String, fallbackId: String) {
         val id = Regex("ch%2F(\\d+)").find(url)?.groupValues?.get(1) ?: fallbackId
         val tok = Api.token ?: return
