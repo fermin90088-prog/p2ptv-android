@@ -556,7 +556,9 @@ class MainActivity : AppCompatActivity() {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val lowRam = am.isLowRamDevice || am.memoryClass <= 128
         val lc = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(if (lowRam) 15000 else 25000, if (lowRam) 30000 else 60000, 3000, 8000)
+            // (14 dic) Colchón como una IPTV: el proveedor manda el vídeo a ráfagas de ~9 s con silencio entre medias. Empezar con 3 s dejaba el colchón
+            // vacío en cada ráfaga y se cortaba para siempre. Con 10 s (y 12 s tras un corte) el canal tarda un poco más en abrir si estaba cerrado, pero ya no se corta.
+            .setBufferDurationsMs(if (lowRam) 15000 else 25000, if (lowRam) 30000 else 60000, 10000, 12000)
             .setTargetBufferBytes(if (lowRam) 24 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
@@ -703,7 +705,9 @@ class MainActivity : AppCompatActivity() {
         // Lista nueva: primero por el nodo (1 conexión por canal); si falla 3 veces, directo al proveedor
         val hasDirect = !vod && ch.direct.isNotEmpty()
         val viaNode = hasDirect && attempt < 3
-        val asHls = if (viaNode) true else if (hasDirect) attempt % 2 == 0 else (!vod && attempt % 2 == 1)
+        // Un enlace .ts del nodo es SIEMPRE TS: antes, tras cualquier fallo, el siguiente intento lo abría como lista HLS (imposible) y perdía segundos
+        val rawTs = !vod && !(hasDirect && !viaNode) && ch.url.substringBefore('?').endsWith(".ts")
+        val asHls = if (rawTs) false else if (viaNode) true else if (hasDirect) attempt % 2 == 0 else (!vod && attempt % 2 == 1)
         if (viaNode) {
             P2p.loadConfig()
             P2p.join(applicationContext, ch.id)
