@@ -26,6 +26,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
@@ -87,16 +88,16 @@ class MainActivity : AppCompatActivity() {
                 val pos = p.currentPosition
                 if ((st == Player.STATE_BUFFERING || st == Player.STATE_READY) && pos == lastPos) stuckTicks++ else stuckTicks = 0
                 lastPos = pos
-                val limit = if (playedOnce) 3 else 8
+                val limit = if (playedOnce) 10 else 15 // 20 s / 30 s sin avanzar (antes 6 s): como La Tiendita, paciencia antes de reconectar
                 if (stuckTicks >= limit) {
                     stuckTicks = 0
                     lastPos = -1L
-                    if (wdRestarts >= 1 && altSwitches < 6 && switchAlt()) {
+                    if (wdRestarts >= 6 && altSwitches < 6 && switchAlt()) {
                         // ya ha saltado a otra señal
-                    } else if (wdRestarts < 4) {
+                    } else if (wdRestarts < 10) {
                         wdRestarts++
                         playedOnce = false
-                        showMsg("Reconectando… " + wdRestarts + "/4")
+                        showMsg("Reconectando… " + wdRestarts + "/10")
                         startPlayback()
                     } else {
                         showMsg("Canal no disponible.\nPulsa arriba o abajo para cambiar de canal.")
@@ -552,13 +553,13 @@ class MainActivity : AppCompatActivity() {
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val baseFactory = DefaultDataSource.Factory(this, http)
         val p2pFactory = DataSource.Factory { P2pDataSource(baseFactory.createDataSource()) }
-        val sourceFactory = DefaultMediaSourceFactory(p2pFactory, extractors)
+        val sourceFactory = DefaultMediaSourceFactory(p2pFactory, extractors).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
         // Empieza a reproducir con ~1 s de carga y sigue llenando por detrás
         // Aparatos con poca memoria (Fire Stick Lite o HD, TV box básicos): colchón más pequeño para no quedarse sin memoria
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val lowRam = am.isLowRamDevice || am.memoryClass <= 128
         val lc = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(if (lowRam) 10000 else 15000, if (lowRam) 25000 else 40000, 1000, 2500)
+            .setBufferDurationsMs(if (lowRam) 15000 else 25000, if (lowRam) 30000 else 60000, 3000, 8000)
             .setTargetBufferBytes(if (lowRam) 24 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
@@ -586,7 +587,7 @@ class MainActivity : AppCompatActivity() {
                             val now = System.currentTimeMillis()
                             rebufferTimes.add(now)
                             rebufferTimes.removeAll { now - it > 60000 }
-                            if (rebufferTimes.size >= 3 && altSwitches < 6) {
+                            if (rebufferTimes.size >= 15 && altSwitches < 6) {
                                 rebufferTimes.clear()
                                 ui.post { switchAlt() }
                             }
@@ -621,7 +622,9 @@ class MainActivity : AppCompatActivity() {
                     error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-                if ((decoder || sourceDead) && altSwitches < 6 && switchAlt()) return
+                if (decoder && altSwitches < 6 && switchAlt()) return
+                // Señal parada o caída: se reconecta la MISMA (como La Tiendita); solo tras varios fallos se salta a otra
+                if (sourceDead && attempt >= 4 && altSwitches < 6 && switchAlt()) return
                 retry()
             }
         })
@@ -692,6 +695,7 @@ class MainActivity : AppCompatActivity() {
             val item = MediaItem.Builder()
                 .setUri(src)
                 .setMimeType(if (asHls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
+                .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(10000).build())
                 .build()
             p.setMediaItem(item)
             p.prepare()
@@ -713,6 +717,7 @@ class MainActivity : AppCompatActivity() {
         if (!vod) ui.post(pingRunner)
         val mb = MediaItem.Builder().setUri(if (hasDirect && !viaNode) ch.direct else ch.url)
         if (!vod) mb.setMimeType(if (asHls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
+        if (!vod) mb.setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(10000).build())
         val item = mb.build()
         p.setMediaItem(item)
         p.prepare()
@@ -722,10 +727,10 @@ class MainActivity : AppCompatActivity() {
     private fun retry() {
         if (playerLayer.visibility != View.VISIBLE) return
         attempt++
-        if (attempt >= 2 && altSwitches < 6 && switchAlt()) return
+        if (attempt >= 5 && altSwitches < 6 && switchAlt()) return
         val token = playToken
         val webLive = channels.getOrNull(currentIndex)?.group.let { it == "hls" || it == "ts" }
-        if (attempt <= (if (webLive) 3 else 5)) {
+        if (attempt <= 10) {
             showMsg("Reconectando…")
             ui.postDelayed({
                 if (token == playToken && playerLayer.visibility == View.VISIBLE) startPlayback()
