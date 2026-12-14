@@ -26,6 +26,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.PlayerView
@@ -87,16 +88,16 @@ class MainActivity : AppCompatActivity() {
                 val pos = p.currentPosition
                 if ((st == Player.STATE_BUFFERING || st == Player.STATE_READY) && pos == lastPos) stuckTicks++ else stuckTicks = 0
                 lastPos = pos
-                val limit = if (playedOnce) 3 else 8
+                val limit = if (playedOnce) 10 else 15 // 20 s / 30 s sin avanzar (antes 6 s): como La Tiendita, paciencia antes de reconectar
                 if (stuckTicks >= limit) {
                     stuckTicks = 0
                     lastPos = -1L
-                    if (wdRestarts >= 1 && altSwitches < 6 && switchAlt()) {
+                    if (wdRestarts >= 6 && altSwitches < 6 && switchAlt()) {
                         // ya ha saltado a otra señal
-                    } else if (wdRestarts < 4) {
+                    } else if (wdRestarts < 10) {
                         wdRestarts++
                         playedOnce = false
-                        showMsg("Reconectando… " + wdRestarts + "/4")
+                        showMsg("Reconectando… " + wdRestarts + "/10")
                         startPlayback()
                     } else {
                         showMsg("Canal no disponible.\nPulsa arriba o abajo para cambiar de canal.")
@@ -543,22 +544,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createPlayer(): ExoPlayer {
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18")
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(6000)
-            .setReadTimeoutMs(10000)
+        val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(PlayerNet.client)
+            .setUserAgent("VLC/3.0.18 LibVLC/3.0.18") // red como La Tiendita: OkHttp + DNS seguro si falla el de la operadora
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
         val baseFactory = DefaultDataSource.Factory(this, http)
         val p2pFactory = DataSource.Factory { P2pDataSource(baseFactory.createDataSource()) }
-        val sourceFactory = DefaultMediaSourceFactory(p2pFactory, extractors)
+        val sourceFactory = DefaultMediaSourceFactory(p2pFactory, extractors).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(8))
         // Empieza a reproducir con ~1 s de carga y sigue llenando por detrás
         // Aparatos con poca memoria (Fire Stick Lite o HD, TV box básicos): colchón más pequeño para no quedarse sin memoria
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val lowRam = am.isLowRamDevice || am.memoryClass <= 128
         val lc = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(if (lowRam) 10000 else 15000, if (lowRam) 25000 else 40000, 1000, 2500)
+            // (14 dic) Colchón como una IPTV: el proveedor manda el vídeo a ráfagas de ~9 s con silencio entre medias. Empezar con 3 s dejaba el colchón
+            // vacío en cada ráfaga y se cortaba para siempre. Con 10 s (y 12 s tras un corte) el canal tarda un poco más en abrir si estaba cerrado, pero ya no se corta.
+            .setBufferDurationsMs(if (lowRam) 15000 else 25000, if (lowRam) 30000 else 60000, 3000, 8000)
             .setTargetBufferBytes(if (lowRam) 24 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
@@ -581,12 +581,13 @@ class MainActivity : AppCompatActivity() {
                     }
                     Player.STATE_BUFFERING -> {
                         showMsg("Cargando…")
+                        if (playedOnce) reportEvent("se quedó sin imagen (recarga)")
                         // Si se queda cargando 3 veces en un minuto, pasa sola a otra señal del mismo canal
                         if (playedOnce) {
                             val now = System.currentTimeMillis()
                             rebufferTimes.add(now)
                             rebufferTimes.removeAll { now - it > 60000 }
-                            if (rebufferTimes.size >= 3 && altSwitches < 6) {
+                            if (rebufferTimes.size >= 15 && altSwitches < 6) {
                                 rebufferTimes.clear()
                                 ui.post { switchAlt() }
                             }
@@ -621,7 +622,9 @@ class MainActivity : AppCompatActivity() {
                     error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-                if ((decoder || sourceDead) && altSwitches < 6 && switchAlt()) return
+                if (decoder && altSwitches < 6 && switchAlt()) return
+                // Señal parada o caída: se reconecta la MISMA (como La Tiendita); solo tras varios fallos se salta a otra
+                if (sourceDead && attempt >= 4 && altSwitches < 6 && switchAlt()) return
                 retry()
             }
         })
@@ -672,6 +675,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPlayback() {
         val ch = channels.getOrNull(currentIndex) ?: return
+        reportEvent("abre canal (intento " + attempt + ")")
         val p = player ?: createPlayer()
         if (ch.group == "hls" || ch.group == "ts") {
             // Canal elegido en la web: el reproductor de la app lo reproduce y cuenta como "viendo ahora"
@@ -692,6 +696,7 @@ class MainActivity : AppCompatActivity() {
             val item = MediaItem.Builder()
                 .setUri(src)
                 .setMimeType(if (asHls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
+                .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(10000).build())
                 .build()
             p.setMediaItem(item)
             p.prepare()
@@ -702,7 +707,9 @@ class MainActivity : AppCompatActivity() {
         // Lista nueva: primero por el nodo (1 conexión por canal); si falla 3 veces, directo al proveedor
         val hasDirect = !vod && ch.direct.isNotEmpty()
         val viaNode = hasDirect && attempt < 3
-        val asHls = if (viaNode) true else if (hasDirect) attempt % 2 == 0 else (!vod && attempt % 2 == 1)
+        // Un enlace .ts del nodo es SIEMPRE TS: antes, tras cualquier fallo, el siguiente intento lo abría como lista HLS (imposible) y perdía segundos
+        val rawTs = !vod && !(hasDirect && !viaNode) && ch.url.substringBefore('?').endsWith(".ts")
+        val asHls = if (rawTs) false else if (viaNode) true else if (hasDirect) attempt % 2 == 0 else (!vod && attempt % 2 == 1)
         if (viaNode) {
             P2p.loadConfig()
             P2p.join(applicationContext, ch.id)
@@ -713,6 +720,7 @@ class MainActivity : AppCompatActivity() {
         if (!vod) ui.post(pingRunner)
         val mb = MediaItem.Builder().setUri(if (hasDirect && !viaNode) ch.direct else ch.url)
         if (!vod) mb.setMimeType(if (asHls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
+        if (!vod) mb.setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(10000).build())
         val item = mb.build()
         p.setMediaItem(item)
         p.prepare()
@@ -722,10 +730,10 @@ class MainActivity : AppCompatActivity() {
     private fun retry() {
         if (playerLayer.visibility != View.VISIBLE) return
         attempt++
-        if (attempt >= 2 && altSwitches < 6 && switchAlt()) return
+        if (attempt >= 5 && altSwitches < 6 && switchAlt()) return
         val token = playToken
         val webLive = channels.getOrNull(currentIndex)?.group.let { it == "hls" || it == "ts" }
-        if (attempt <= (if (webLive) 3 else 5)) {
+        if (attempt <= 10) {
             showMsg("Reconectando…")
             ui.postDelayed({
                 if (token == playToken && playerLayer.visibility == View.VISIBLE) startPlayback()
@@ -799,6 +807,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Avisa al servidor de que esta señal se cortó, para bajarla de posición en las listas */
+    /** Informa al panel de lo que le pasa al reproductor (para poder arreglarlo con datos). Como mucho uno cada 2 s */
+    private var lastEvMs = 0L
+    private fun reportEvent(msg: String) {
+        val tok = Api.token ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastEvMs < 2000) return
+        lastEvMs = now
+        val ch = channels.getOrNull(currentIndex)
+        val p = player
+        val text = msg + " | colchón=" + (p?.totalBufferedDuration ?: -1) + "ms pos=" + (p?.currentPosition ?: -1) + " estado=" + (p?.playbackState ?: -1) +
+            " intento=" + attempt + " reinicios=" + wdRestarts + "\ndispositivo=" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+            "\nid=" + (ch?.id ?: "?") + " url=" + (ch?.url ?: "").substringBefore('?').takeLast(40)
+        val name = ch?.name ?: ""
+        Thread {
+            try {
+                val c = java.net.URL(Api.BASE + "/app-api/diag").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.connectTimeout = 5000
+                c.readTimeout = 5000
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("Authorization", "Bearer " + tok)
+                val body = org.json.JSONObject().put("channel", "[nativo-evento] " + name).put("text", text)
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                c.responseCode
+                c.disconnect()
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
     private fun reportStall(url: String, fallbackId: String) {
         val id = Regex("ch%2F(\\d+)").find(url)?.groupValues?.get(1) ?: fallbackId
         val tok = Api.token ?: return
