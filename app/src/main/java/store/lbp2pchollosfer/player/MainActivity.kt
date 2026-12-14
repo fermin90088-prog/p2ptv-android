@@ -558,7 +558,7 @@ class MainActivity : AppCompatActivity() {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val lowRam = am.isLowRamDevice || am.memoryClass <= 128
         val lc = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(if (lowRam) 10000 else 15000, if (lowRam) 25000 else 40000, 1000, 2500)
+            .setBufferDurationsMs(if (lowRam) 12000 else 20000, if (lowRam) 30000 else 50000, 1500, 4000)
             .setTargetBufferBytes(if (lowRam) 24 * 1024 * 1024 else androidx.media3.common.C.LENGTH_UNSET)
             .setPrioritizeTimeOverSizeThresholds(!lowRam)
             .build()
@@ -670,6 +670,9 @@ class MainActivity : AppCompatActivity() {
         startPlayback()
     }
 
+    // (14 dic) En directo el reproductor no acelera ni frena para alcanzar el vivo: cambiaba el tono de la voz y daba trompicones
+    private val liveCfg = MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
+
     private fun startPlayback() {
         val ch = channels.getOrNull(currentIndex) ?: return
         val p = player ?: createPlayer()
@@ -692,6 +695,7 @@ class MainActivity : AppCompatActivity() {
             val item = MediaItem.Builder()
                 .setUri(src)
                 .setMimeType(if (asHls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
+                .setLiveConfiguration(liveCfg)
                 .build()
             p.setMediaItem(item)
             p.prepare()
@@ -713,6 +717,7 @@ class MainActivity : AppCompatActivity() {
         if (!vod) ui.post(pingRunner)
         val mb = MediaItem.Builder().setUri(if (hasDirect && !viaNode) ch.direct else ch.url)
         if (!vod) mb.setMimeType(if (asHls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T)
+        if (!vod) mb.setLiveConfiguration(liveCfg)
         val item = mb.build()
         p.setMediaItem(item)
         p.prepare()
